@@ -1,0 +1,734 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Neon Pulse — Reflex Grid</title>
+  <style>
+    :root {
+      --bg: #0b0e14;
+      --surface: #151b26;
+      --tile-idle: #1c2433;
+      --cyan: #00f0ff;
+      --cyan-glow: rgba(0, 240, 255, 0.45);
+      --gold: #ffd166;
+      --gold-glow: rgba(255, 209, 102, 0.5);
+      --danger: #ff3b5c;
+      --danger-glow: rgba(255, 59, 92, 0.45);
+      --text: #f1f5f9;
+      --muted: #64748b;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+      -webkit-touch-callout: none;
+      user-select: none;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100dvh;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif;
+      touch-action: manipulation;
+    }
+
+    .app {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      align-items: center;
+      height: 100dvh;
+      max-width: 460px;
+      margin: 0 auto;
+      padding: calc(16px + env(safe-area-inset-top)) 20px calc(24px + env(safe-area-inset-bottom));
+    }
+
+    /* Top HUD */
+    .hud {
+      width: 100%;
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .stat-box {
+      background: var(--surface);
+      border: 1px solid rgba(255, 255, 255, 0.06);
+      border-radius: 14px;
+      padding: 10px 14px;
+    }
+
+    .stat-box.right {
+      text-align: right;
+    }
+
+    .stat-label {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+
+    .stat-value {
+      font-size: 24px;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      margin-top: 2px;
+    }
+
+    .lives {
+      display: flex;
+      gap: 6px;
+      justify-content: center;
+      padding: 8px 12px;
+      background: var(--surface);
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.06);
+    }
+
+    .heart {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: var(--danger);
+      box-shadow: 0 0 10px var(--danger-glow);
+      transition: transform 0.2s ease, opacity 0.2s ease;
+    }
+
+    .heart.lost {
+      background: #2a3344;
+      box-shadow: none;
+      transform: scale(0.75);
+      opacity: 0.4;
+    }
+
+    /* Combo & Status Banner */
+    .status-bar {
+      width: 100%;
+      text-align: center;
+      height: 36px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+    }
+
+    .combo-badge {
+      font-size: 14px;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      color: var(--cyan);
+      text-transform: uppercase;
+      transition: transform 0.12s ease;
+    }
+
+    .combo-badge.hot {
+      color: var(--gold);
+      transform: scale(1.1);
+    }
+
+    /* 3x3 Arcade Grid */
+    .grid-wrap {
+      width: 100%;
+      aspect-ratio: 1 / 1;
+      max-height: 54dvh;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      grid-template-rows: repeat(3, 1fr);
+      gap: 14px;
+      padding: 14px;
+      background: var(--surface);
+      border-radius: 26px;
+      border: 1px solid rgba(255, 255, 255, 0.07);
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+      position: relative;
+    }
+
+    .tile {
+      position: relative;
+      border-radius: 18px;
+      background: var(--tile-idle);
+      border: 2px solid rgba(255, 255, 255, 0.04);
+      overflow: hidden;
+      cursor: pointer;
+      transition: transform 0.08s ease, background-color 0.12s ease, border-color 0.12s ease;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .tile:active {
+      transform: scale(0.94);
+    }
+
+    /* Timer Shrink Fill */
+    .tile-fill {
+      position: absolute;
+      inset: 0;
+      border-radius: 15px;
+      transform: scale(0);
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    /* Cyan Target State */
+    .tile.target {
+      border-color: var(--cyan);
+      box-shadow: 0 0 22px var(--cyan-glow);
+    }
+    .tile.target .tile-fill {
+      background: radial-gradient(circle, rgba(0, 240, 255, 0.45) 0%, rgba(0, 240, 255, 0.15) 100%);
+      opacity: 1;
+    }
+
+    /* Bonus Gold Target */
+    .tile.bonus {
+      border-color: var(--gold);
+      box-shadow: 0 0 24px var(--gold-glow);
+    }
+    .tile.bonus .tile-fill {
+      background: radial-gradient(circle, rgba(255, 209, 102, 0.55) 0%, rgba(255, 209, 102, 0.18) 100%);
+      opacity: 1;
+    }
+
+    /* Red Hazard Target */
+    .tile.hazard {
+      border-color: var(--danger);
+      box-shadow: 0 0 22px var(--danger-glow);
+    }
+    .tile.hazard .tile-fill {
+      background: radial-gradient(circle, rgba(255, 59, 92, 0.5) 0%, rgba(255, 59, 92, 0.18) 100%);
+      opacity: 1;
+    }
+
+    .tile-icon {
+      position: relative;
+      z-index: 2;
+      font-size: 26px;
+      font-weight: 900;
+      opacity: 0;
+      transform: scale(0.6);
+      transition: opacity 0.1s ease, transform 0.12s ease;
+      pointer-events: none;
+    }
+
+    .tile.target .tile-icon,
+    .tile.bonus .tile-icon,
+    .tile.hazard .tile-icon {
+      opacity: 1;
+      transform: scale(1);
+    }
+
+    /* Hit / Miss Feedback Flash */
+    .tile.hit-flash {
+      background: rgba(0, 240, 255, 0.35);
+    }
+    .tile.miss-flash {
+      background: rgba(255, 59, 92, 0.45);
+    }
+
+    /* Bottom Controls */
+    .footer {
+      width: 100%;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .sound-btn {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 14px;
+      padding: 12px 16px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .hint-text {
+      font-size: 13px;
+      color: var(--muted);
+      text-align: right;
+    }
+
+    /* Start / Game Over Overlay */
+    .overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(11, 14, 20, 0.88);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      z-index: 20;
+      transition: opacity 0.2s ease;
+    }
+
+    .overlay.hidden {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .modal {
+      width: 100%;
+      max-width: 360px;
+      background: var(--surface);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 26px;
+      padding: 28px 24px;
+      text-align: center;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+    }
+
+    .modal h1 {
+      font-size: 28px;
+      font-weight: 900;
+      letter-spacing: -0.02em;
+      background: linear-gradient(135deg, #ffffff 0%, var(--cyan) 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      margin-bottom: 10px;
+    }
+
+    .modal p {
+      font-size: 15px;
+      line-height: 1.5;
+      color: #94a3b8;
+      margin-bottom: 20px;
+    }
+
+    .legend {
+      display: flex;
+      justify-content: center;
+      gap: 14px;
+      margin-bottom: 24px;
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .legend span {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 10px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.04);
+    }
+
+    .dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+    }
+
+    .final-stats {
+      display: none;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-bottom: 22px;
+    }
+
+    .final-stats.visible {
+      display: grid;
+    }
+
+    .final-card {
+      background: rgba(255, 255, 255, 0.04);
+      padding: 12px;
+      border-radius: 14px;
+    }
+
+    .play-btn {
+      width: 100%;
+      padding: 16px;
+      border: none;
+      border-radius: 16px;
+      background: var(--cyan);
+      color: #051018;
+      font-size: 17px;
+      font-weight: 800;
+      letter-spacing: 0.02em;
+      cursor: pointer;
+      box-shadow: 0 8px 25px var(--cyan-glow);
+      transition: transform 0.1s ease;
+    }
+
+    .play-btn:active {
+      transform: scale(0.97);
+    }
+
+    @keyframes shake {
+      0%, 100% { transform: translateX(0); }
+      25% { transform: translateX(-6px); }
+      75% { transform: translateX(6px); }
+    }
+
+    .shake {
+      animation: shake 0.22s ease;
+    }
+  </style>
+</head>
+<body>
+  <div class="app" id="app">
+    <div class="hud">
+      <div class="stat-box">
+        <div class="stat-label">Score</div>
+        <div class="stat-value" id="score">0</div>
+      </div>
+
+      <div class="lives" id="lives">
+        <div class="heart"></div>
+        <div class="heart"></div>
+        <div class="heart"></div>
+      </div>
+
+      <div class="stat-box right">
+        <div class="stat-label">Best</div>
+        <div class="stat-value" id="best">0</div>
+      </div>
+    </div>
+
+    <div class="status-bar">
+      <div class="combo-badge" id="combo">Ready</div>
+    </div>
+
+    <div class="grid-wrap" id="grid"></div>
+
+    <div class="footer">
+      <button class="sound-btn" id="soundToggle">Sound: ON</button>
+      <div class="hint-text">Tap Cyan &amp; Gold &bull; Avoid Red</div>
+    </div>
+  </div>
+
+  <div class="overlay" id="overlay">
+    <div class="modal">
+      <h1 id="modalTitle">NEON PULSE</h1>
+      <p id="modalDesc">Tap glowing tiles before they shrink away. Build streaks for bonus multipliers.</p>
+
+      <div class="legend">
+        <span><i class="dot" style="background: var(--cyan)"></i> +10</span>
+        <span><i class="dot" style="background: var(--gold)"></i> +30</span>
+        <span><i class="dot" style="background: var(--danger)"></i> Avoid</span>
+      </div>
+
+      <div class="final-stats" id="finalStats">
+        <div class="final-card">
+          <div class="stat-label">Final Score</div>
+          <div class="stat-value" id="finalScore">0</div>
+        </div>
+        <div class="final-card">
+          <div class="stat-label">Max Streak</div>
+          <div class="stat-value" id="finalStreak">0</div>
+        </div>
+      </div>
+
+      <button class="play-btn" id="startBtn">START GAME</button>
+    </div>
+  </div>
+
+  <script>
+    const gridEl = document.getElementById('grid');
+    const scoreEl = document.getElementById('score');
+    const bestEl = document.getElementById('best');
+    const comboEl = document.getElementById('combo');
+    const livesEl = document.getElementById('lives');
+    const overlayEl = document.getElementById('overlay');
+    const modalTitleEl = document.getElementById('modalTitle');
+    const modalDescEl = document.getElementById('modalDesc');
+    const finalStatsEl = document.getElementById('finalStats');
+    const finalScoreEl = document.getElementById('finalScore');
+    const finalStreakEl = document.getElementById('finalStreak');
+    const startBtn = document.getElementById('startBtn');
+    const soundToggleBtn = document.getElementById('soundToggle');
+    const appEl = document.getElementById('app');
+
+    const TILE_COUNT = 9;
+    const tiles = [];
+
+    let score = 0;
+    let best = Number(localStorage.getItem('neon_pulse_best') || 0);
+    let lives = 3;
+    let streak = 0;
+    let maxStreak = 0;
+    let isPlaying = false;
+    let soundOn = true;
+    let spawnTimer = null;
+    let audioCtx = null;
+
+    bestEl.textContent = best;
+
+    // Web Audio Synthesizer (zero external files)
+    function playTone(freq, type = 'sine', duration = 0.12, gainVal = 0.14) {
+      if (!soundOn) return;
+      try {
+        if (!audioCtx) {
+          audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        }
+        if (audioCtx.state === 'suspended') {
+          audioCtx.resume();
+        }
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+        gain.gain.setValueAtTime(gainVal, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start();
+        osc.stop(audioCtx.currentTime + duration);
+      } catch (e) {}
+    }
+
+    // Build 3x3 Tiles
+    for (let i = 0; i < TILE_COUNT; i++) {
+      const tile = document.createElement('div');
+      tile.className = 'tile';
+      tile.innerHTML = `<div class="tile-fill"></div><div class="tile-icon"></div>`;
+
+      const state = {
+        el: tile,
+        fill: tile.querySelector('.tile-fill'),
+        icon: tile.querySelector('.tile-icon'),
+        type: null, // 'target' | 'bonus' | 'hazard' | null
+        timeoutId: null,
+        animId: null
+      };
+
+      const handleTap = (e) => {
+        e.preventDefault();
+        if (!isPlaying) return;
+        onTileTap(state);
+      };
+
+      tile.addEventListener('pointerdown', handleTap);
+      gridEl.appendChild(tile);
+      tiles.push(state);
+    }
+
+    soundToggleBtn.addEventListener('click', () => {
+      soundOn = !soundOn;
+      soundToggleBtn.textContent = `Sound: ${soundOn ? 'ON' : 'OFF'}`;
+    });
+
+    startBtn.addEventListener('click', startGame);
+
+    function startGame() {
+      score = 0;
+      lives = 3;
+      streak = 0;
+      maxStreak = 0;
+      isPlaying = true;
+
+      clearAllTiles();
+      updateHUD();
+      overlayEl.classList.add('hidden');
+      playTone(520, 'triangle', 0.15, 0.18);
+      scheduleNextSpawn(350);
+    }
+
+    function clearAllTiles() {
+      tiles.forEach((t) => resetTile(t));
+      clearTimeout(spawnTimer);
+    }
+
+    function resetTile(tileState) {
+      clearTimeout(tileState.timeoutId);
+      cancelAnimationFrame(tileState.animId);
+      tileState.type = null;
+      tileState.el.classList.remove('target', 'bonus', 'hazard');
+      tileState.fill.style.transform = 'scale(0)';
+      tileState.icon.textContent = '';
+    }
+
+    function flashTile(tileState, cls) {
+      tileState.el.classList.add(cls);
+      setTimeout(() => tileState.el.classList.remove(cls), 160);
+    }
+
+    function getDifficulty() {
+      // Gradually speeds up as score climbs
+      const level = Math.min(score / 450, 1);
+      return {
+        duration: Math.round(1350 - level * 620), // 1350ms down to 730ms
+        interval: Math.round(780 - level * 410),  // 780ms down to 370ms
+        hazardChance: Math.min(0.1 + level * 0.22, 0.32)
+      };
+    }
+
+    function scheduleNextSpawn(customDelay) {
+      if (!isPlaying) return;
+      const { interval } = getDifficulty();
+      spawnTimer = setTimeout(() => {
+        spawnTile();
+        scheduleNextSpawn();
+      }, customDelay ?? interval);
+    }
+
+    function spawnTile() {
+      if (!isPlaying) return;
+      const idleTiles = tiles.filter((t) => t.type === null);
+      if (idleTiles.length === 0) return;
+
+      const chosen = idleTiles[Math.floor(Math.random() * idleTiles.length)];
+      const { duration, hazardChance } = getDifficulty();
+
+      const roll = Math.random();
+      let type = 'target';
+      let icon = '●';
+      let activeDuration = duration;
+
+      if (roll < hazardChance && score >= 40) {
+        type = 'hazard';
+        icon = '✕';
+        activeDuration = Math.round(duration * 0.95);
+      } else if (roll > 0.84) {
+        type = 'bonus';
+        icon = '★';
+        activeDuration = Math.round(duration * 0.82);
+      }
+
+      chosen.type = type;
+      chosen.icon.textContent = icon;
+      chosen.el.classList.add(type);
+
+      const startTime = performance.now();
+
+      function animateFill(now) {
+        if (chosen.type !== type) return;
+        const elapsed = now - startTime;
+        const progress = Math.min(elapsed / activeDuration, 1);
+        const scale = 1 - progress * 0.85;
+        chosen.fill.style.transform = `scale(${scale})`;
+
+        if (progress < 1) {
+          chosen.animId = requestAnimationFrame(animateFill);
+        }
+      }
+
+      chosen.fill.style.transform = 'scale(1)';
+      chosen.animId = requestAnimationFrame(animateFill);
+
+      chosen.timeoutId = setTimeout(() => {
+        if (chosen.type === 'target' || chosen.type === 'bonus') {
+          // Missed a good tile
+          flashTile(chosen, 'miss-flash');
+          resetTile(chosen);
+          loseLife();
+        } else {
+          // Hazard safely expired
+          resetTile(chosen);
+        }
+      }, activeDuration);
+    }
+
+    function onTileTap(tileState) {
+      if (!tileState.type) {
+        // Tapped empty tile -> breaks streak gently
+        if (streak > 0) {
+          streak = 0;
+          updateHUD();
+        }
+        return;
+      }
+
+      if (tileState.type === 'hazard') {
+        flashTile(tileState, 'miss-flash');
+        resetTile(tileState);
+        loseLife();
+        return;
+      }
+
+      // Hit target or bonus!
+      const isBonus = tileState.type === 'bonus';
+      streak += 1;
+      if (streak > maxStreak) maxStreak = streak;
+
+      const multiplier = 1 + Math.floor(streak / 5) * 0.5;
+      const basePoints = isBonus ? 30 : 10;
+      score += Math.round(basePoints * multiplier);
+
+      if (score > best) {
+        best = score;
+        localStorage.setItem('neon_pulse_best', best);
+      }
+
+      flashTile(tileState, 'hit-flash');
+      resetTile(tileState);
+
+      // Pitch climbs slightly with streak
+      const pitch = Math.min(440 + streak * 18, 960);
+      playTone(isBonus ? pitch * 1.25 : pitch, isBonus ? 'triangle' : 'sine', 0.11, 0.15);
+
+      updateHUD();
+    }
+
+    function loseLife() {
+      if (!isPlaying) return;
+      lives -= 1;
+      streak = 0;
+
+      playTone(150, 'sawtooth', 0.25, 0.2);
+      appEl.classList.remove('shake');
+      void appEl.offsetWidth; // trigger reflow
+      appEl.classList.add('shake');
+
+      updateHUD();
+
+      if (lives <= 0) {
+        endGame();
+      }
+    }
+
+    function updateHUD() {
+      scoreEl.textContent = score;
+      bestEl.textContent = best;
+
+      const hearts = livesEl.querySelectorAll('.heart');
+      hearts.forEach((h, idx) => {
+        h.classList.toggle('lost', idx >= lives);
+      });
+
+      if (streak >= 5) {
+        const mult = (1 + Math.floor(streak / 5) * 0.5).toFixed(1);
+        comboEl.textContent = `${streak} Streak • ${mult}x Score`;
+        comboEl.classList.add('hot');
+      } else if (streak > 0) {
+        comboEl.textContent = `${streak} Streak`;
+        comboEl.classList.remove('hot');
+      } else {
+        comboEl.textContent = isPlaying ? 'Stay Sharp' : 'Ready';
+        comboEl.classList.remove('hot');
+      }
+    }
+
+    function endGame() {
+      isPlaying = false;
+      clearAllTiles();
+
+      modalTitleEl.textContent = 'GAME OVER';
+      modalDescEl.textContent = score >= best && score > 0
+        ? 'New personal high score! Think you can push it even higher?'
+        : 'The grid overwhelmed you. Jump back in and beat your best.';
+
+      finalScoreEl.textContent = score;
+      finalStreakEl.textContent = maxStreak;
+      finalStatsEl.classList.add('visible');
+      startBtn.textContent = 'PLAY AGAIN';
+      overlayEl.classList.remove('hidden');
+    }
+  </script>
+</body>
+</html>
